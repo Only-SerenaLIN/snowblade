@@ -123,3 +123,15 @@ main.warn #dash{border-color:#fff3bd;animation:evadeGlow .27s ease-in-out altern
 .compact #dash{width:10.5%;height:21%;right:16.7%;bottom:29.6%}
 #wish{animation:fadein .16s ease-out both}
 @media (prefers-reduced-motion:reduce){#start[aria-busy=true]:after{animation:none}}
+
+#home .hint,.prepared #meter{display:none}
+.prepared #home .hint{display:block;animation:fadein .15s ease-out both}
+#meter{position:absolute;top:82%;left:56.5%;width:27%;pointer-events:none}
+.rail{height:.35em;min-height:2px;background:#141a42c9;box-shadow:0 0 0 1px #ffdead66;position:relative}
+.rail:before,.rail:after{content:'';position:absolute;width:.65em;height:.65em;transform:rotate(45deg);background:#ffe5b2;top:-.15em;left:-.44em}
+.rail:after{left:auto;right:-.44em}
+#loadFill{height:100%;width:0;background:linear-gradient(90deg,#dc984d,#ffe5a8,#fff8da);box-shadow:0 0 .6em #ffa35688;transition:width .12s linear}
+.loadLine{margin-top:.55em;display:flex;justify-content:space-between;align-items:center;font:600 1.48em/1.25 system-ui,sans-serif;color:#fff1cc;text-shadow:0 .1em .25em #11142e;white-space:nowrap}
+#loadPct{font:italic bold 1.16em Georgia,serif}
+.compact #meter{left:54%;width:32%;font-size:1.12em}
+[data-mode=movie].canWish #flame,[data-mode=movie].canWish #wish{display:block}
