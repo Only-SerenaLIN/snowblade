@@ -1,7 +1,7 @@
 'use strict';
 const $=id=>document.getElementById(id), stage=$('stage'),canvas=$('game'),ctx=canvas.getContext('2d'),cfg=window.SETTINGS,movie=$('movie');
 const W=1600,H=800,floor=650, art={},clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x)),rand=(a,b)=>a+Math.random()*(b-a);
-let mode='loading',time=0,round,t,spawn,hero,foes,boss,particles=[],cuts=[],held=false,shake=0,flash=0,transition=0,focus=0,elapsed=0,hitstop=0,sound=true,audio,noise,master,effectsBus,score,currentTrack,trackName,glintStart=0,filmCue=0,filmStart=0;
+let mode='home',time=0,round,t,spawn,hero,foes,boss,particles=[],cuts=[],held=false,shake=0,flash=0,transition=0,focus=0,elapsed=0,hitstop=0,sound=true,audio,noise,master,effectsBus,score,currentTrack,trackName,glintStart=0,filmCue=0,filmStart=0;
 const viewport=window.visualViewport;
 const safe=$('safe');
 let previousLayout='',portraitMode=null;
@@ -48,8 +48,7 @@ function unlock(){
    effectsBus=audio.createGain();effectsBus.gain.value=cfg.effectsVolume;effectsBus.connect(master);
    noise=audio.createBuffer(1,audio.sampleRate*1.3,audio.sampleRate);
    let d=noise.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
-   loadExtras();let bytes=Uint8Array.from(atob(soundtrack),c=>c.charCodeAt(0));
-   audio.decodeAudioData(bytes.buffer,buf=>{score=buf;if(trackName&&trackName!=='birthday')music(trackName)},()=>console.warn('无法解码背景音乐'));
+   decodeAvailable();
   }
   if(!document.hidden&&mode!=='paused'&&audio.state!=='running')audio.resume().catch(()=>{});
  }catch(e){console.warn('声音暂不可用')}
@@ -535,8 +534,7 @@ function celebrate(age){
 }
 
 function draw(){
- if(mode==='movie'||mode==='loading')return;
- if(mode==='intro'){opening();return}
+ if(mode==='movie')return;
  if(chain&&(mode==='play'||mode==='paused')){comboFrame();return}
  if(mode==='gift'||mode==='done'){C.drawImage(art.gift,0,0,W,H);if(mode==='gift')glow(746,285,54+7*Math.sin(time*10),'#ffe56969');else{
  let g=C.createRadialGradient(745,278,12,745,278,65);g.addColorStop(0,'#393669');g.addColorStop(.53,'#393669fa');g.addColorStop(1,'#39366900');C.fillStyle=g;C.fillRect(674,211,141,135);C.fillStyle='#f7cb80';C.fillRect(738,306,16,29);C.fillStyle='#672f3a';C.fillRect(745,300,2,7);
@@ -645,7 +643,7 @@ window.addEventListener('blur',stopMove);
 window.addEventListener('orientationchange',stopMove);
 
 function press(){if(mode!=='play')return;if(chain){requestStrike();return}held=true;$('sword').classList.add('down');attack()}
-$('start').onclick=begin;$('restart').onclick=begin;$('replay').onclick=begin;$('resume').onclick=pause;$('pause').onclick=pause;
+$('start').onclick=requestStart;$('restart').onclick=begin;$('replay').onclick=begin;$('resume').onclick=pause;$('pause').onclick=pause;
 const bladeKey=$('sword'),windKey=$('wind');
 let activeFinger=null;
 function endPress(e){
@@ -679,7 +677,7 @@ window.addEventListener('keydown',e=>{
  if(e.code==='Escape')pause();
  if(e.code==='ShiftLeft'||e.code==='ShiftRight'||e.code==='KeyQ')dodge();
  if((e.code==='Space'||e.code==='Enter')&&mode!=='paused'){
- e.preventDefault();if(mode==='loading')enterLake();else if(mode==='home')begin();else if(mode==='play')press();else if(mode==='gift')wish()
+ e.preventDefault();if(mode==='home')requestStart();else if(mode==='play')press();else if(mode==='gift')wish()
  }
  if(e.code==='KeyW'||e.code==='KeyE')attack(true)
 });
@@ -688,59 +686,80 @@ window.addEventListener('keyup',e=>{if(e.code==='Space'||e.code==='Enter')releas
 let last=performance.now();
 function frame(now){
  let step=Math.max(0,(now-last)/1000),dt=Math.min(.1,step);last=now;
- if(mode!=='paused'&&!document.hidden){time+=dt;if(mode==='intro'&&(introTime+=dt)>=1.02)completeIntro();if(mode==='play')elapsed+=step-dt;tick(dt);if(mode==='movie')advanceFilm(dt,now);draw()}
+ if(mode!=='paused'&&!document.hidden){time+=dt;if(mode==='play')elapsed+=step-dt;tick(dt);if(mode==='movie')advanceFilm(dt,now);draw()}
  requestAnimationFrame(frame)
 }
-// Use the opening gesture to start title music on mobile.
-let entered=false,loaded=false,introTime=0;
-function enterLake(){
- if(mode!=='loading'||entered)return;
- entered=true;
- unlock();music('title');
- $('entry').setAttribute('aria-label','正在进入雪湖');
- stage.classList.remove('primed');
- if(loaded)runIntro()
-}
-function runIntro(){
- if(mode!=='loading')return;
- scene('intro');introTime=0;
- fx(140,690,.38,.14,0,true);sample('steel',.42,1.2,.23);
- draw();requestAnimationFrame(frame)
-}
-function opening(){
- const a=introTime,k=clamp((a-.25)/.76),ease=1-(1-k)**3;
- C.drawImage(art.night,0,0,W,H);
- C.save();C.globalAlpha=ease;C.drawImage(art.lake,-10,-5,1620,810);C.restore();
- let x=-120+570*(1-(1-clamp(a/.55))**3);
- oval(x,688,218,20,'#160c2d5a');
- if(a<.36){
-  for(let i=3;i>0;i--)pic('run',x-82*i,681,410,.27/i);
-  pic('run',x,681,421)
- }else if(a<.62){
-  pic('slash',x,688,462);
- }else pic('ready',450,688,510+46*ease);
- if(a>.24&&a<.83){
-  const d=clamp((a-.24)/.34);
-  C.save();C.globalAlpha=1-clamp((a-.5)/.33);
-  sweep(250+600*d,508-124*d,-.31,-112,750*d,'#e82e45',31);
-  star(279+1160*d,530-368*d,44*(1-d)+10,'#fff5cb');
-  C.restore()
+
+// The cover is the first screen. Only two images are needed to animate it.
+let extrasDecoding=false, scoreDecoding=false;
+function decodeAvailable(){
+ if(!audio)return;
+ if(!extrasDecoding && typeof impactData==='string' && typeof birthdayData==='string'){
+  extrasDecoding=true;loadExtras()
  }
- weather()
+ if(!scoreDecoding && typeof soundtrack==='string'){
+  scoreDecoding=true;
+  const bytes=Uint8Array.from(atob(soundtrack),c=>c.charCodeAt(0));
+  audio.decodeAudioData(bytes.buffer,buf=>{
+   score=buf;if(trackName&&trackName!=='birthday')music(trackName)
+  },()=>console.warn('无法解码背景音乐'))
+ }
 }
-$('entry').onclick=enterLake;
-$('load').onclick=enterLake;
-function completeIntro(){
- if(mode!=='intro')return;
- scene('home');draw()
+function backgroundSound(){
+ for(const file of ['score.js','extras.js']){
+  const script=document.createElement('script');
+  script.async=true;script.src=file;script.onload=decodeAvailable;
+  document.head.appendChild(script)
+ }
+}
+function titleMusic(){
+ if(mode!=='home'||!sound)return;
+ unlock();
+ if(trackName!=='title')music('title')
+}
+$('home').addEventListener('click',titleMusic,true);
+$('sound').addEventListener('click',titleMusic);
+const startButton=$('start'),startLabel=startButton.innerHTML;
+let ready=false,requested=false,failed=false,animating=false,attempt=0;
+function requestStart(){
+ if(mode!=='home')return;
+ if(ready){begin();return}
+ titleMusic();
+ requested=true;
+ startButton.setAttribute('aria-busy','true');
+ if(failed){
+  startButton.classList.remove('retry');startButton.innerHTML=startLabel;
+  startButton.setAttribute('aria-label','拔刀');loadGame()
+ }
 }
 function loadArt(n){
+ const img=art[n]||new Image();
+ if(img.complete&&img.naturalWidth)return Promise.resolve();
+ art[n]=img;
  return new Promise((resolve,reject)=>{
-  let a=art[n]=new Image();a.onload=resolve;a.onerror=reject;a.src='a/'+n+'.webp'
+  img.onload=resolve;img.onerror=reject;
+  img.src='a/'+n+'.webp'+(attempt>1?'?retry='+attempt:'')
+ })
+}
+function loadGame(){
+ failed=false;attempt++;
+ const cover=Promise.all(['lake','ready'].map(loadArt)).then(()=>{
+  if(!animating){
+   draw();$('cover').hidden=true;animating=true;
+   last=performance.now();requestAnimationFrame(frame)
+  }
+ });
+ const cast=Promise.all(['slash','run','stab','jump','ghost','wolf','crest','night','boss','mask','talon','gift'].map(loadArt));
+ if(attempt===1)cover.then(backgroundSound,backgroundSound);
+ Promise.all([cover,cast]).then(()=>{
+  ready=true;startButton.removeAttribute('aria-busy');
+  if(requested&&mode==='home'){last=performance.now();begin();if(document.hidden)pause()}
+ }).catch(()=>{
+  failed=true;requested=false;
+  startButton.removeAttribute('aria-busy');startButton.classList.add('retry');
+  startButton.textContent='重新加载';startButton.setAttribute('aria-label','重新加载')
  })
 }
 movie.src='a/end.mp4';
-Promise.all(['lake','night','ready','slash','run','stab','jump','ghost','wolf','crest','boss','mask','talon','gift'].map(loadArt)).then(()=>{
- loaded=true;
- if(entered)runIntro();else stage.classList.add('primed')
-}).catch(()=>{$('load').textContent='画面载入失败，请刷新重试'})
+loadGame();
+if(startButton.dataset.queued)requestStart();
