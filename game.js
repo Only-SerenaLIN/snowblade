@@ -64,10 +64,11 @@ function music(name){
   amp.gain.cancelScheduledValues(now);amp.gain.setTargetAtTime(0,now,.085);
   src.stop(now+.42);currentTrack=null
  }
- if(!name||!(name==='birthday'?birthdayTrack:score))return;
- const [start,stop,level]=({title:[.02,23.96,.64],birthday:[0,0,.66],lake:[.02,23.96,.9],boss:[23.96,31.96,1],cake:[35.93,0,1]})[name];
+ const musicBuffer=name==='birthday'?birthdayTrack:(name==='boss'||name==='cake')?endingTrack:score;
+ if(!name||!musicBuffer)return;
+ const [start,stop,level]=({title:[.02,23.96,.64],birthday:[0,0,.66],lake:[.02,23.96,.9],boss:[.46,8.46,1],cake:[12.43,0,1]})[name];
  const src=audio.createBufferSource(),amp=audio.createGain();
- src.buffer=name==='birthday'?birthdayTrack:score;src.loop=!!stop;
+ src.buffer=musicBuffer;src.loop=!!stop;
  if(stop){src.loopStart=start;src.loopEnd=stop}
  src.connect(amp);amp.connect(master);amp.gain.value=0;
  amp.gain.setTargetAtTime(level*cfg.musicVolume,now,.028);
@@ -373,7 +374,7 @@ function effects(){
  C.globalAlpha=1;if(flash){C.fillStyle='rgba(255,229,187,'+flash+')';C.fillRect(0,0,W,H)}
 }
 // 三连斩及许愿的声画时间轴
-let chain=null, impactBank, birthdayTrack,partyCount=0;
+let chain=null, impactBank, endingTrack, birthdayTrack,partyCount=0;
 function sample(cue,volume=1,speed=1,delay=0){
  if(!impactBank||!sound)return;
  const [at,len]=({steel:[.18,.61],slice:[1.52,.61],crack:[1.79,.34],bass:[3.13,.64],swell:[4.71,1.79],strike:[6.55,1.96],glass:[7.1,1.3]})[cue];
@@ -742,19 +743,19 @@ function frame(now){
 // Load and decode before the first hit. Playback still needs a real gesture on mobile.
 const startButton=$('start'),startLabel=startButton.innerHTML,loadBar=$('meter'),statusLabel=$('loadLabel');
 let requested=false,ready=false,animating=false,assetsReady=false,mutedByChoice=false;
-let audioReady=false,loadError='',artAttempt=0,audioAttempt=0,decoder,soundFailed=false;
-const pending=new Map(), decoded={};
+let audioReady=false,loadError='',decoder;
+const decoded={}, packed={}, failed=new Set(),inflight=new Set();
+const musicKeys=['score','strikes','ending','birthday'];
 let artCount=0,opening=false;
 function showProgress(){
  if(mode!=='home')return;
- let audioPart=0;
- for(const [name,weight] of [['score',44],['strikes',12],['birthday',12]]){
-  audioPart+=weight*(decoded[name]?1:(pending.get(name)||0)*.9)
- }
- const val=ready?100:Math.min(99,Math.floor(artCount*32/14+audioPart));
+ let weight=artCount*3;
+ for(const [name,w] of [['score',18],['strikes',8],['ending',21],['birthday',9]])
+  weight+=w*(decoded[name]?1:(packed[name] ? .8 : 0));
+ const val=ready?100:Math.min(99,2+weight);
  loadBar.setAttribute('aria-valuenow',String(val));$('loadPct').textContent=val+'%';
  $('loadFill').style.width=val+'%';
- statusLabel.textContent=loadError==='art'?'画面加载失败':loadError==='audio'?'声音加载失败 · 可点右上角静音':loadError==='resume'?'轻点拔刀开启声音':!assetsReady?'加载画面':audioReady?'准备开战':'加载音乐与音效';
+ statusLabel.textContent=loadError==='art'?'画面加载失败':loadError==='audio'?'声音加载失败 · 可点右上角静音':loadError==='resume'?'轻点拔刀开启声音':!score&&sound?'加载音乐':!assetsReady?'加载画面':audioReady?'准备开战':'加载音乐与音效';
  const retry=loadError==='art'||loadError==='audio';
  if(retry!==startButton.classList.contains('retry')){
   startButton.classList.toggle('retry',retry);
@@ -776,7 +777,7 @@ function updateReady(){
 function titleMusic(){
  if(mode!=='home'||!sound)return;
  unlock();
- if(audio&&audioReady&&trackName!=='title')music('title')
+ if(audio&&score&&trackName!=='title')music('title')
 }
 async function startIfAudible(){
  if(opening||mode!=='home'||!ready||!requested)return;
@@ -801,9 +802,8 @@ function requestStart(){
  if(mode!=='home')return;
  requested=true;
  if(sound)unlock();
- if(loadError==='art'){loadError='';loadImages()}
- else if(loadError==='audio'){loadError='';loadSounds()}
- else if(loadError==='resume')loadError='';
+ if(failed.size)retryFailed();
+ else loadError='';
  updateReady()
 }
 function deadline(p,ms){
@@ -812,89 +812,70 @@ function deadline(p,ms){
   p.then(v=>{clearTimeout(timer);ok(v)},e=>{clearTimeout(timer);bad(e)})
  })
 }
-function fetchTrack(name,attempt){
- return new Promise((ok,bad)=>{
-  const xhr=new XMLHttpRequest();
-  xhr.open('GET','a/'+name+'.mp3'+(attempt===1?'':'?retry='+attempt));
-  xhr.responseType='arraybuffer';xhr.timeout=20000;
-  xhr.onprogress=e=>{
-   if(attempt!==audioAttempt)return;
-   pending.set(name,clamp(e.loaded/({score:881101,strikes:181333,birthday:201186})[name]));showProgress()
-  };
-  xhr.onerror=xhr.onabort=xhr.ontimeout=()=>bad(Error(name));
-  xhr.onload=()=>{if(xhr.status!==200||!xhr.response?.byteLength){bad(Error(name));return}
-   pending.set(name,1);showProgress();ok(xhr.response)
-  };
-  xhr.send()
- })
+// Small inline packets are consumed as the page streams. No network timeouts for queued assets.
+function checkReady(){
+ assetsReady=artCount===14;
+ audioReady=musicKeys.every(n=>decoded[n]);
+ loadError=Array.from(failed).some(n=>!musicKeys.includes(n))?'art':
+    failed.size&&!mutedByChoice?'audio':loadError==='resume'?'resume':'';
+ updateReady()
 }
-async function prepareTrack(name,attempt){
- if(decoded[name])return;
- const bytes=await fetchTrack(name,attempt);
- if(attempt!==audioAttempt)return;
- if(!decoder){
+function retryFailed(){
+ decoder=null;
+ for(const name of [...failed]){
+  failed.delete(name);
+  if(musicKeys.includes(name))decodePart(name,true);
+  else readArt(name,true);
+ }
+ checkReady()
+}
+async function decodePart(name,retry=false){
+ if(decoded[name]||inflight.has(name))return;
+ inflight.add(name);
+ try{
+  const raw=atob(packed[name]), bytes=new Uint8Array(raw.length);
+  for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
   const Offline=window.OfflineAudioContext||window.webkitOfflineAudioContext;
-  if(Offline)decoder=new Offline(2,1,44100);
-  else{ensureAudio();decoder=audio}
- }
- const buf=await deadline(new Promise((ok,bad)=>decoder.decodeAudioData(bytes,ok,bad)),10000);
- if(attempt!==audioAttempt)return;
- if(buf.duration<({score:36,strikes:8,birthday:1})[name])throw Error('incomplete');
- decoded[name]=buf;
- if(name==='score')score=buf;else if(name==='strikes')impactBank=buf;else birthdayTrack=buf;
- showProgress()
-}
-async function loadSounds(){
- const attempt=++audioAttempt;soundFailed=false;
- try{
-  await Promise.all(['score','strikes','birthday'].map(n=>prepareTrack(n,attempt)));
-  if(attempt!==audioAttempt)return;
-  audioReady=true;
-  if(audio&&sound&&mode==='home'&&!requested)titleMusic();
-  updateReady()
+  if(!decoder&&Offline&&!retry)decoder=new Offline(2,1,32000);
+  if(!decoder||retry){ensureAudio();decoder=audio}
+  const buf=await deadline(new Promise((ok,bad)=>decoder.decodeAudioData(bytes.buffer,ok,bad)),15000);
+  if(buf.duration<({score:24,ending:31,strikes:8.5,birthday:9})[name])throw Error('incomplete');
+  decoded[name]=buf;
+  if(name==='score')score=buf;else if(name==='strikes')impactBank=buf;
+  else if(name==='ending')endingTrack=buf;else birthdayTrack=buf;
+  delete packed[name];
  }catch(e){
-  if(attempt!==audioAttempt)return;
-  if(attempt===1){decoder=null;loadSounds();return}
-  soundFailed=true;if(!mutedByChoice){requested=false;if(loadError!=='art')loadError='audio';updateReady()}
- }
+  if(!retry){inflight.delete(name);return decodePart(name,true)}
+  failed.add(name)
+ }finally{if(decoded[name]||failed.has(name))inflight.delete(name)}
+ checkReady();
+ if(score&&audio&&sound&&mode==='home'&&!document.hidden)titleMusic()
 }
-function loadArt(n,attempt){
- let img=art[n];
- if(img?.complete&&img.naturalWidth){artCount++;showProgress();return Promise.resolve()}
- img=art[n]=new Image();
- return deadline(new Promise((resolve,reject)=>{
-  img.onload=()=>{if(attempt===artAttempt){artCount++;showProgress()}resolve()};
-  img.onerror=reject;img.src='a/'+n+'.webp'+(attempt>1?'?retry='+attempt:'')
- }),20000)
+function readArt(name,retry=false){
+ const img=art[name]=new Image();
+ img.onload=()=>{
+  artCount++;delete packed[name];
+  if(!animating&&art.lake?.naturalWidth&&art.ready?.naturalWidth){
+   draw();$('cover').hidden=true;animating=true;last=performance.now();requestAnimationFrame(frame)
+  }
+  checkReady()
+ };
+ img.onerror=()=>{if(!retry){readArt(name,true);return}failed.add(name);checkReady()};
+ img.src=retry?'a/'+name+'.webp':packed[name]
 }
-async function loadImages(){
- const attempt=++artAttempt;artCount=0;
- try{
-  const cover=Promise.all(['lake','ready'].map(n=>loadArt(n,attempt))).then(()=>{
-   if(!animating&&attempt===artAttempt){
-    draw();$('cover').hidden=true;animating=true;last=performance.now();requestAnimationFrame(frame)
-   }
-  });
-  await Promise.all([cover,...['slash','run','stab','jump','ghost','wolf','crest','night','boss','mask','talon','gift'].map(n=>loadArt(n,attempt))]);
-  assetsReady=true;
-  if(!audioReady&&!mutedByChoice&&soundFailed)loadError='audio';
-  updateReady()
- }catch(e){
-  if(attempt===1){loadImages();return}
-  loadError='art';requested=false;updateReady()
- }
+function packet(name,data){
+ packed[name]=data;
+ if(musicKeys.includes(name)){showProgress();decodePart(name)}
+ else readArt(name)
 }
 $('home').addEventListener('click',titleMusic,true);
 $('sound').addEventListener('click',()=>{
  if(mode!=='home')return;
  mutedByChoice=!sound;
- if(loadError!=='art'){
-  loadError='';
-  if(sound&&!audioReady&&soundFailed)loadSounds();
-  if(sound)titleMusic()
- }
- updateReady()
+ if(sound&&failed.size)retryFailed();
+ if(sound)titleMusic();
+ checkReady()
 });
-document.addEventListener('visibilitychange',()=>{if(!document.hidden&&mode==='home')updateReady()});
-showProgress();loadImages();loadSounds();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&mode==='home'){updateReady();if(audio&&sound&&mode==='home')titleMusic()}});
+showProgress();
 if(startButton.dataset.queued)requestStart();
